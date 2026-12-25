@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EvalKit — LLM Prompt Evaluation Playground</title>
+<meta name="description" content="EvalKit is a free, open-source, browser-only playground for testing LLM prompts against a test set with automatic graders. No signup, no server, your API key never leaves your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">🧪</div>
+    <div>
+      <h1>EvalKit</h1>
+      <p>LLM Prompt Evaluation Playground</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <span class="badge">100% browser-only</span>
+    <span class="badge badge-green">Open Source · MIT</span>
+    <button id="btnHistory" class="btn btn-ghost" title="Run history">History</button>
+    <button id="btnExportMd" class="btn btn-ghost" title="Export last run as a Markdown report">Export report</button>
+    <button id="btnRun" class="btn btn-primary">▶ Run evals <kbd>Ctrl+Enter</kbd></button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- LEFT: prompt + model -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>1 · Prompt template</h2>
+      <span class="hint">Use <code>{{variables}}</code></span>
+    </div>
+    <label class="field-label">System prompt (optional)</label>
+    <textarea id="systemPrompt" rows="3" spellcheck="false">You are a friendly recovery agent for an online store. Reply in one short SMS-style message. Never promise a discount above 15%. Always mention the product name.</textarea>
+    <label class="field-label">User prompt template</label>
+    <textarea id="promptTemplate" rows="7" spellcheck="false">A shopper named {{name}} left {{product}} in their cart 2 hours ago. Their objection was: "{{objection}}". Write the recovery message.</textarea>
+    <div class="var-row">
+      <span class="field-label">Detected variables:</span>
+      <span id="varChips" class="var-chips"></span>
+    </div>
+
+    <div class="panel-head" style="margin-top:22px">
+      <h2>2 · Model</h2>
+    </div>
+    <div class="seg">
+      <button class="seg-btn active" data-mode="demo">Demo model</button>
+      <button class="seg-btn" data-mode="api">Your API</button>
+    </div>
+    <div id="demoNote" class="note">
+      The demo model simulates an LLM locally with realistic behaviour, so you can try the
+      full eval loop with zero setup. Some cases are designed to fail — that is the point:
+      evals catch what eyeballing misses.
+    </div>
+    <div id="apiForm" class="api-form hidden">
+      <label class="field-label">Base URL (OpenAI-compatible)</label>
+      <input id="apiBase" type="text" value="https://api.openai.com/v1" spellcheck="false">
+      <label class="field-label">Model</label>
+      <input id="apiModel" type="text" value="gpt-4o-mini" spellcheck="false">
+      <label class="field-label">API key (stays in your browser, never sent anywhere else)</label>
+      <input id="apiKey" type="password" placeholder="sk-..." spellcheck="false">
+      <p class="note">Calls go straight from your browser to the endpoint above. EvalKit has no server. CORS must be allowed by your provider.</p>
+    </div>
+  </section>
+
+  <!-- RIGHT: test set + results -->
+  <section class="panel panel-wide">
+    <div class="panel-head">
+      <h2>3 · Test set</h2>
+      <div class="head-actions">
+        <button id="btnAddCase" class="btn btn-ghost">+ Add case</button>
+        <button id="btnImport" class="btn btn-ghost">Import JSON</button>
+        <button id="btnExportJson" class="btn btn-ghost">Export JSON</button>
+        <input id="fileImport" type="file" accept=".json,application/json" class="hidden">
+      </div>
+    </div>
+    <div id="caseList" class="case-list"></div>
+
+    <div class="panel-head" style="margin-top:26px">
+      <h2>4 · Results</h2>
+      <span id="runMeta" class="hint"></span>
+    </div>
+    <div id="emptyResults" class="empty">
+      <div class="empty-icon">🎯</div>
+      <p>No run yet. Press <strong>Run evals</strong> and EvalKit will execute every test case,
+      grade each output automatically, and flag regressions against your previous run.</p>
+    </div>
+    <div id="resultsWrap" class="hidden">
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="donut-wrap">
+            <svg id="donut" viewBox="0 0 120 120" width="104" height="104">
+              <circle cx="60" cy="60" r="52" class="donut-bg"/>
+              <circle id="donutArc" cx="60" cy="60" r="52" class="donut-arc"/>
+              <text id="donutText" x="60" y="66" text-anchor="middle" class="donut-text">0%</text>
+            </svg>
+          </div>
+          <div>
+            <div class="stat-label">Pass rate</div>
+            <div id="statPass" class="stat-value">–</div>
+            <div id="statDelta" class="stat-sub"></div>
+          </div>
+        </div>
+        <div class="stat-card col">
+          <div class="stat-label">Cases</div>
+          <div id="statCases" class="stat-value">–</div>
+          <div class="stat-sub">executed this run</div>
+        </div>
+        <div class="stat-card col">
+          <div class="stat-label">Avg latency</div>
+          <div id="statLatency" class="stat-value">–</div>
+          <div class="stat-sub">per case</div>
+        </div>
+        <div class="stat-card col">
+          <div class="stat-label">Regressions</div>
+          <div id="statRegress" class="stat-value">–</div>
+          <div class="stat-sub">passed before, fail now</div>
+        </div>
+      </div>
+      <div id="resultList" class="result-list"></div>
+    </div>
+  </section>
+</main>
+
+<!-- History drawer -->
+<div id="historyDrawer" class="drawer hidden">
+  <div class="drawer-card">
+    <div class="panel-head">
+      <h2>Run history</h2>
+      <button id="btnCloseHistory" class="btn btn-ghost">Close</button>
+    </div>
+    <div id="historyList"></div>
+    <button id="btnClearHistory" class="btn btn-danger-ghost">Clear history</button>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<footer class="footer">
+  <span>EvalKit · Built for people who test AI output for a living.</span>
+  <span>Graders: contains · not-contains · exact · regex · JSON-valid · starts-with</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
